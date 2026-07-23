@@ -10,10 +10,10 @@ def generate_traffic():
     while True:
         try:
             with httpx.Client(timeout=5.0) as client:
-                res = client.get("http://localhost:8001/checkout")
+                res = client.get("http://api-gateway:8001/checkout")
                 logger.info(f"Checkout status: {res.status_code} - {res.text}")
-                client.get("http://localhost:8001/health")
-                client.get("http://localhost:8002/health")
+                client.get("http://api-gateway:8001/health")
+                client.get("http://payment-service:8002/health")
         except Exception as e:
             logger.error(f"Traffic generation error: {e}")
         time.sleep(1)

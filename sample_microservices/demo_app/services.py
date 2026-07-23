@@ -65,7 +65,7 @@ async def checkout():
     # Simulate a downstream call to the database or payment service
     async with httpx.AsyncClient() as client:
         try:
-            res = await client.get("http://localhost:8002/process_payment")
+            res = await client.get("http://payment-service:8002/process_payment")
             if res.status_code != 200:
                 raise Exception(f"Payment failed: {res.status_code}")
         except Exception as e:

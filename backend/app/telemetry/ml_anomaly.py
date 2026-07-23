@@ -5,7 +5,8 @@ from typing import List, Dict, Any, Tuple
 from sklearn.ensemble import IsolationForest
 from sklearn.cluster import DBSCAN
 from app.models.schemas import MLAnomalyResult
-from app.telemetry import database
+from app.telemetry.signoz_client import signoz_client
+import asyncio
 
 logger = logging.getLogger("ObserveAI.MLAnomalyEngine")
 
@@ -91,7 +92,15 @@ class MLAnomalyEngine:
         Combines Isolation Forest, dynamic Z-score, and DBSCAN into a unified ML analysis response.
         """
         # Fetch historical metrics for this service from the last 30 minutes to build dynamic baselines
-        history = database.get_recent_metrics(service_name=service_id, minutes=30)
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                # We are in an async context but calling a sync function, so we shouldn't use asyncio.run
+                # Wait, uvicorn runs endpoints in threadpool, so there's no event loop in this thread
+                pass
+        except RuntimeError:
+            pass
+        history = asyncio.run(signoz_client.get_metrics(service_name=service_id, minutes=30))
         
         # Parse history into df
         baselines = {}
@@ -113,7 +122,7 @@ class MLAnomalyEngine:
             # Construct feature matrix for Isolation Forest check over history
             # Pivot the dataframe to get chronological metric intervals
             df["time_bucket"] = df["timestamp"].apply(lambda x: x[:16]) # Minute bucket
-            pivoted = df.pivot_table(index="time_bucket", columns="metric_name", values="value", aggfunc="mean").fillna(method="ffill").fillna(0.0)
+            pivoted = df.pivot_table(index="time_bucket", columns="metric_name", values="value", aggfunc="mean").ffill().fillna(0.0)
             
             for index, row in pivoted.iterrows():
                 row_feats = [

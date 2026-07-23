@@ -5,13 +5,13 @@ import os
 
 def run_api_gateway():
     os.environ["OTEL_SERVICE_NAME"] = "api-gateway"
-    os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://localhost:4317"
-    uvicorn.run("services:app", host="0.0.0.1", port=8001, log_level="info")
+    os.environ.setdefault("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel-collector:4317")
+    uvicorn.run("services:app", host="0.0.0.0", port=8001, log_level="info")
 
 def run_payment_service():
     os.environ["OTEL_SERVICE_NAME"] = "payment-service"
-    os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://localhost:4317"
-    uvicorn.run("services:app", host="0.0.0.1", port=8002, log_level="info")
+    os.environ.setdefault("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel-collector:4317")
+    uvicorn.run("services:app", host="0.0.0.0", port=8002, log_level="info")
 
 if __name__ == "__main__":
     t1 = threading.Thread(target=run_api_gateway, daemon=True)

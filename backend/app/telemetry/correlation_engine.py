@@ -1,6 +1,7 @@
 from typing import Dict, List, Any
 from datetime import datetime, timedelta
-from app.telemetry import database
+from app.telemetry.signoz_client import signoz_client
+import asyncio
 import json
 
 class CrossTelemetryCorrelationEngine:
@@ -16,15 +17,20 @@ class CrossTelemetryCorrelationEngine:
         now_str = datetime.utcnow().isoformat() + "Z"
         
         # Get raw telemetry from database
-        recent_logs = database.get_recent_logs(minutes=15)
-        recent_traces = database.get_recent_traces(minutes=15)
-        recent_metrics = database.get_recent_metrics(minutes=15)
+        try:
+            loop = asyncio.get_event_loop()
+        except RuntimeError:
+            pass
+            
+        recent_logs = asyncio.run(signoz_client.get_logs(minutes=15))
+        recent_traces = asyncio.run(signoz_client.get_traces(minutes=15))
+        recent_metrics = asyncio.run(signoz_client.get_metrics(minutes=15))
         
         # Find any logs that are ERROR or contain exceptions
         error_logs = [l for l in recent_logs if l["level"] in ["ERROR", "CRITICAL", "FATAL"] or "error" in l["message"].lower() or "exception" in l["message"].lower()]
         
         # Find trace spans that failed
-        failing_spans = [t for t in recent_traces if t["status_code"] == "ERROR"]
+        failing_spans = [t for t in recent_traces if t.get("status_code", 0) != 0]
         slow_spans = [t for t in recent_traces if t["duration_ms"] > 1000]
         
         # Find metric anomalies (e.g. CPU > 75, memory > 85, db_connections > 75)
@@ -32,7 +38,7 @@ class CrossTelemetryCorrelationEngine:
         for m in recent_metrics:
             val = m["value"]
             name = m["metric_name"]
-            svc = m["service_name"]
+            svc = m.get("service_name", "unknown")
             if "cpu" in name.lower() and val > 75:
                 metric_anomalies.append((svc, f"CPU utilization spiked to {round(val, 1)}%", m["timestamp"]))
             elif "memory" in name.lower() and val > 85:
@@ -61,7 +67,7 @@ class CrossTelemetryCorrelationEngine:
             causal_chain.append({
                 "step": step_idx,
                 "signal_type": "LOG",
-                "source": log["service_name"],
+                "source": log.get("service_name", "unknown"),
                 "time": log["timestamp"],
                 "event": log["message"],
                 "impact": "Application exception logged"
@@ -75,7 +81,7 @@ class CrossTelemetryCorrelationEngine:
                 "signal_type": "TRACE",
                 "source": span["service_name"],
                 "time": span["timestamp"],
-                "event": f"Operation '{span['operation']}' failed or degraded: duration {round(span['duration_ms'], 1)}ms",
+                "event": f"Operation '{span.get('name', span.get('operation', 'unknown'))}' failed or degraded: duration {round(span['duration_ms'], 1)}ms",
                 "impact": "Upstream service latency or HTTP 500 error propagation"
             })
             step_idx += 1

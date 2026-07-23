@@ -8,7 +8,8 @@ from app.models.schemas import (
 )
 from app.ai.reasoner import ai_reasoner
 from app.recommendation.impact import impact_engine
-from app.telemetry import database
+from app.telemetry.signoz_client import signoz_client
+import asyncio
 
 class PostmortemReportGenerator:
     def generate_postmortem(self, scenario: str) -> PostmortemResponse:
@@ -19,8 +20,13 @@ class PostmortemReportGenerator:
         explanation = investigation.technical_explanation.lower()
 
         # Build dynamic timeline from SQLite logs and traces
-        recent_logs = database.get_recent_logs(minutes=15)
-        recent_traces = database.get_recent_traces(minutes=15)
+        try:
+            loop = asyncio.get_event_loop()
+        except RuntimeError:
+            pass
+        recent_logs = asyncio.run(signoz_client.get_logs(minutes=15))
+        recent_traces = asyncio.run(signoz_client.get_traces(minutes=15))
+        metrics = asyncio.run(signoz_client.get_metrics(service_name=suspect, minutes=15))
         
         timeline = []
         
@@ -47,7 +53,7 @@ class PostmortemReportGenerator:
         # Gather alerts and exceptions from logs
         added_log_events = 0
         for l in recent_logs:
-            if l["service_name"] == suspect and l["level"] in ["ERROR", "CRITICAL", "FATAL"]:
+            if l.get("service_name", "unknown") == suspect and l["level"] in ["ERROR", "CRITICAL", "FATAL"]:
                 timeline.append(
                     IncidentTimelineEvent(
                         timestamp=l["timestamp"][-13:-1] + " UTC",
@@ -63,7 +69,7 @@ class PostmortemReportGenerator:
         # Gather slow traces
         added_trace_events = 0
         for t in recent_traces:
-            if t["service_name"] == suspect and t["duration_ms"] > 1500:
+            if t.get("service_name", "unknown") == suspect and t["duration_ms"] > 1500:
                 timeline.append(
                     IncidentTimelineEvent(
                         timestamp=t["timestamp"][-13:-1] + " UTC",

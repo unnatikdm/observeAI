@@ -1,0 +1,102 @@
+version: "3.8"
+
+services:
+  zookeeper:
+    image: signoz/zookeeper:3.7.1
+    container_name: zookeeper
+    ports:
+      - "2181:2181"
+    environment:
+      - ALLOW_ANONYMOUS_LOGIN=yes
+    healthcheck:
+      test: ["CMD-SHELL", "echo ruok | nc localhost 2181 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.3
+    container_name: clickhouse
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse-config/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml
+      - ./clickhouse-config/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
+    environment:
+      - CLICKHOUSE_SKIP_USER_SETUP=1
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "0.0.0.0:8123/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  telemetrystore-migrator:
+    image: signoz/signoz-schema-migrator:0.88.17
+    container_name: telemetrystore-migrator
+    command:
+      - "--dsn=tcp://clickhouse:9000"
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+
+  otel-collector:
+    image: signoz/signoz-otel-collector:0.88.17
+    container_name: signoz-otel-collector
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml
+    environment:
+      - SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_DSN=tcp://clickhouse:9000
+    ports:
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
+    depends_on:
+      telemetrystore-migrator:
+        condition: service_completed_successfully
+
+  api-gateway:
+    build: 
+      context: ./sample_microservices/demo_app
+      dockerfile: Dockerfile
+    container_name: demo-api-gateway
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-otel-collector:4317
+      - SERVICE_ROLE=api-gateway
+    ports:
+      - "8081:8081"
+    depends_on:
+      - otel-collector
+
+  payment-service:
+    build: 
+      context: ./sample_microservices/demo_app
+      dockerfile: Dockerfile
+    container_name: demo-payment-service
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-otel-collector:4317
+      - SERVICE_ROLE=payment-service
+    ports:
+      - "8082:8082"
+    depends_on:
+      - otel-collector
+
+  traffic-generator:
+    build: 
+      context: ./sample_microservices/demo_app
+      dockerfile: Dockerfile
+    container_name: demo-traffic-generator
+    command: ["python", "traffic_generator.py"]
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-otel-collector:4317
+      - SERVICE_ROLE=traffic-generator
+    depends_on:
+      - api-gateway
+      - payment-service
+
+volumes:
+  clickhouse-data:
