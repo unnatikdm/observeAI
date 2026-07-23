@@ -1,0 +1,31 @@
+{
+  "scenarios": [
+    {
+      "id": "db_connection_exhaustion",
+      "title": "PostgreSQL Connection Pool Exhaustion",
+      "suspect_service": "payment-service",
+      "target_system": "postgres-db",
+      "description": "Payment Service exhausts SQLAlchemy connection pool limit (100/100 connections), causing 3,420ms latency spikes in Checkout Service while CPU remains normal (I/O lock bottleneck).",
+      "expected_mttd": "42s",
+      "expected_mttr": "6m"
+    },
+    {
+      "id": "auth_memory_leak",
+      "title": "Auth Service JVM Heap Memory Leak",
+      "suspect_service": "auth-service",
+      "target_system": "auth-service",
+      "description": "Deployment v2.4.1 causes JVM heap memory leak (96.5% RAM), causing GC Stop-The-World pauses and API Gateway 502 Bad Gateway responses.",
+      "expected_mttd": "35s",
+      "expected_mttr": "4m"
+    },
+    {
+      "id": "normal",
+      "title": "Healthy System Baseline",
+      "suspect_service": "None",
+      "target_system": "None",
+      "description": "All microservices operating normally with < 50ms latencies and 0% error rates.",
+      "expected_mttd": "N/A",
+      "expected_mttr": "N/A"
+    }
+  ]
+}

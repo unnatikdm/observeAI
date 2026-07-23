@@ -1,0 +1,6 @@
+sample_microservices/signoz/
+sample_microservices/signoz-legacy/
+backend/__pycache__/
+frontend/node_modules/
+backend/.env
+.DS_Store
